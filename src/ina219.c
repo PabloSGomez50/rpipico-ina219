@@ -17,7 +17,8 @@ static ina219_status_t write_register(ina219_t ina219, uint8_t reg, uint16_t val
     buf[0] = reg;
     buf[1] = (value >> 8) & 0xFF;
     buf[2] = value & 0xFF;
-    return (ina219_status_t) i2c_write_timeout_us(ina219.i2c, ina219.addr, buf, 3, true, TIMEOUT_US);
+    uint8_t bytes_sended = i2c_write_timeout_us(ina219.i2c, ina219.addr, buf, 3, true, TIMEOUT_US);
+    return bytes_sended == 3 ? INA219_OK : INA219_TIMEOUT;
 }
 
 ina219_status_t ina219_init(ina219_t ina219) {
@@ -63,6 +64,6 @@ ina219_status_t ina219_read_current(ina219_t ina219, float *current) {
 ina219_status_t ina219_read_power(ina219_t ina219, float *power) {
     uint16_t value;
     ina219_status_t status = read_register(ina219, INA219_REG_POWER, &value);
-    *power = value * 0.02;
+    *power = value * 20.0f * ina219._current_lsb;
     return status;
 }
