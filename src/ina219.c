@@ -21,26 +21,48 @@ static ina219_status_t write_register(ina219_t ina219, uint8_t reg, uint16_t val
     return bytes_sended == 3 ? INA219_OK : INA219_TIMEOUT;
 }
 
-ina219_status_t ina219_init(ina219_t ina219) {
-    // Inicializo I2C
-    i2c_init(ina219.i2c, ina219.clock);
-    gpio_set_function(ina219.scl_pin, GPIO_FUNC_I2C);
-    gpio_set_function(ina219.sda_pin, GPIO_FUNC_I2C);
-    gpio_pull_up(ina219.scl_pin);
-    gpio_pull_up(ina219.sda_pin);
-
-    uint16_t config = 0x399F;
+ina219_status_t ina219_init_and_calibrate(ina219_t ina219) {
+    if (ina219.shunt_resistor_value <= 0.0f || ina219.max_expected_amps <= 0.0f) {
+        return INA219_INVALID_PARAM; // Invalid configuration
+    }
+    float max_range = powf(2.0f, (float)ina219.gain) * 0.04f;
+    if (max_range < ina219.max_expected_amps * ina219.shunt_resistor_value) {
+        return INA219_INVALID_PARAM; // Invalid gain setting
+    }
+    uint16_t config = 0x399F & ~(0b11 << 11);
+    config |= (ina219.gain << 11); // Set gain bits
     ina219_status_t status = write_register(ina219, INA219_REG_CONFIG, config);
-    sleep_ms(10);
+    if (status != INA219_OK) {
+        return INA219_INIT_ERROR; // Initialization error
+    }
+    
+    ina219._current_lsb = ina219.max_expected_amps / 32768.0;
+    uint16_t cal_reg_value = (uint16_t)(0.04096 / (ina219._current_lsb * ina219.shunt_resistor_value));
+    status = write_register(ina219, INA219_REG_CALIBRATION, cal_reg_value);
+    if (status != INA219_OK) {
+        return INA219_CALIBRATION_ERROR; // Calibration error
+    }
 }
 
-ina219_status_t ina219_calibrate(ina219_t ina219, float shunt_resistor_value, float max_expected_amps) {
-    ina219._current_lsb = max_expected_amps / 32768.0;
-    uint16_t cal_reg_value = (uint16_t)(0.04096 / (ina219._current_lsb * shunt_resistor_value));
-    return write_register(ina219, INA219_REG_CALIBRATION, cal_reg_value);
+ina219_status_t ina219_read_data(ina219_t ina219, ina219_data_t *data) {
+    if (data == NULL) {
+        return INA219_INVALID_PARAM; // Invalid parameter
+    }
+
+    ina219_status_t status = ina219_read_voltage(ina219, &data->voltage_v);
+    if (status != INA219_OK) return status;
+
+    status = ina219_read_shunt_voltage(ina219, &data->shunt_voltage_v);
+    if (status != INA219_OK) return status;
+
+    status = ina219_read_current(ina219, &data->current_a);
+    if (status != INA219_OK) return status;
+
+    status = ina219_read_power(ina219, &data->power_w);
+    return status;
 }
 
-ina219_status_t ina219_read_voltage(ina219_t ina219, float *voltage) {   
+ina219_status_t ina219_read_voltage(ina219_t ina219, float *voltage) {
     uint16_t value;
     ina219_status_t status = read_register(ina219, INA219_REG_BUSVOLTAGE, &value);
     *voltage = (value >> 3) * 0.004;
