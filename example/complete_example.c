@@ -24,7 +24,7 @@ int main()
 
     ina219_t ina219 = ina219_get_default_config();
     ina219.i2c = I2C_PORT;
-    ina219._max_expected_amps = 1.0f;
+    ina219.max_expected_amps = 1.0f;
     ina219.shunt_resistor_value = 0.1f;
     ina219.gain = INA219_GAIN_4_160MV;
     ina219_status_t status = ina219_init_and_calibrate(ina219);
